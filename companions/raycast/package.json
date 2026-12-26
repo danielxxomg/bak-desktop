@@ -1,0 +1,21 @@
+{
+  "name": "bak-raycast",
+  "title": "bak Config History",
+  "description": "Thin Raycast stub over `bak status --json` and `bak snap --json` (wire/v1)",
+  "license": "Apache-2.0",
+  "platforms": ["macOS", "Windows"],
+  "commands": [
+    {
+      "name": "status",
+      "title": "bak Status",
+      "description": "Show bak drift, scheduler, and credential posture",
+      "mode": "view"
+    },
+    {
+      "name": "snap",
+      "title": "bak Snapshot",
+      "description": "Capture an exact checkpoint if tracked configs changed",
+      "mode": "no-view"
+    }
+  ]
+}

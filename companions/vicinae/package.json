@@ -1,0 +1,7 @@
+{
+  "name": "bak-vicinae",
+  "title": "bak Config History",
+  "description": "Thin Vicinae adapter stub over `bak status --json` and `bak snap --json` (wire/v1)",
+  "license": "Apache-2.0",
+  "main": "src/status.ts"
+}

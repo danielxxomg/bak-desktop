@@ -1,0 +1,29 @@
+#custom-bak {
+  padding: 0 10px;
+  font-weight: 600;
+}
+
+#custom-bak.clean {
+  color: #a6e3a1;
+}
+
+#custom-bak.drifted {
+  color: #f9e2af;
+}
+
+#custom-bak.degraded,
+#custom-bak.unavailable {
+  color: #f38ba8;
+}
+
+#custom-bak.uninitialized {
+  color: #89b4fa;
+}
+
+#custom-bak.stale {
+  text-decoration: underline;
+}
+
+#custom-bak.creds-on {
+  border-bottom: 2px solid #fab387;
+}
