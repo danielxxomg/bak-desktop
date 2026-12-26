@@ -277,43 +277,7 @@ impl BakShell {
 
     /// Refreshes the first page of `bak list --json` and fetches diff for the selected snapshot.
     pub(crate) fn refresh_timeline(&mut self, cx: &mut Context<'_, Self>) {
-        let client = match self.client() {
-            Ok(c) => c,
-            Err(err) => {
-                self.model.timeline.list_status = LoadState::Failed(err.to_string());
-                cx.notify();
-                return;
-            }
-        };
-        let seq = self.model.timeline.list_guard.begin();
-        let agent = self.model.timeline.agent_filter.clone();
-        self.model.timeline.list_status = LoadState::Loading(Some(()));
-        cx.notify();
-
-        let task = cx
-            .background_executor()
-            .spawn(async move { client.list(DEFAULT_PAGE_LIMIT, None, agent.as_deref()) });
-        cx.spawn(async move |this, cx| {
-            let result = task.await;
-            let _ = this.update(cx, |shell, cx| {
-                if !shell.model.timeline.list_guard.is_current(seq) {
-                    return;
-                }
-                match result {
-                    Ok(resp) => {
-                        shell.model.timeline.replace_first_page(resp.data);
-                        if let Some(id) = shell.model.timeline.selected_snapshot_id.clone() {
-                            shell.load_diff_for(id, cx);
-                        }
-                    }
-                    Err(err) => {
-                        shell.model.timeline.list_status = LoadState::Failed(err.to_string());
-                    }
-                }
-                cx.notify();
-            });
-        })
-        .detach();
+        self.fetch_list_page(None, false, cx);
     }
 
     /// Loads the next page of snapshots using `next_cursor`.
@@ -321,6 +285,15 @@ impl BakShell {
         let Some(cursor) = self.model.timeline.next_cursor.clone() else {
             return;
         };
+        self.fetch_list_page(Some(cursor), true, cx);
+    }
+
+    fn fetch_list_page(
+        &mut self,
+        cursor: Option<String>,
+        append: bool,
+        cx: &mut Context<'_, Self>,
+    ) {
         let client = match self.client() {
             Ok(c) => c,
             Err(err) => {
@@ -335,7 +308,7 @@ impl BakShell {
         cx.notify();
 
         let task = cx.background_executor().spawn(async move {
-            client.list(DEFAULT_PAGE_LIMIT, Some(cursor.as_str()), agent.as_deref())
+            client.list(DEFAULT_PAGE_LIMIT, cursor.as_deref(), agent.as_deref())
         });
         cx.spawn(async move |this, cx| {
             let result = task.await;
@@ -344,7 +317,16 @@ impl BakShell {
                     return;
                 }
                 match result {
-                    Ok(resp) => shell.model.timeline.append_page(resp.data),
+                    Ok(resp) => {
+                        if append {
+                            shell.model.timeline.append_page(resp.data);
+                        } else {
+                            shell.model.timeline.replace_first_page(resp.data);
+                            if let Some(id) = shell.model.timeline.selected_snapshot_id.clone() {
+                                shell.load_diff_for(id, cx);
+                            }
+                        }
+                    }
                     Err(err) => {
                         shell.model.timeline.list_status = LoadState::Failed(err.to_string());
                     }
@@ -843,40 +825,34 @@ impl BakShell {
 
     /// Installs or updates the managed native OS background scheduler.
     pub(crate) fn install_scheduler(&mut self, cx: &mut Context<'_, Self>) {
-        let client = match self.client() {
-            Ok(c) => c,
-            Err(err) => {
-                self.model.settings.error_feedback = Some(err.to_string());
-                cx.notify();
-                return;
-            }
-        };
         let interval = self.model.settings.selected_interval;
-        let task = cx
-            .background_executor()
-            .spawn(async move { client.schedule_install(interval, "default") });
-        cx.spawn(async move |this, cx| {
-            let result = task.await;
-            let _ = this.update(cx, |shell, cx| {
-                match result {
-                    Ok(resp) => {
-                        shell.model.settings.schedule = LoadState::Loaded(resp.data);
-                        shell.model.settings.status_feedback =
-                            Some(format!("scheduler installed ({})", interval.as_str()));
-                        shell.refresh_status(cx);
-                    }
-                    Err(err) => {
-                        shell.model.settings.error_feedback = Some(err.to_string());
-                    }
-                }
-                cx.notify();
-            });
-        })
-        .detach();
+        self.run_schedule_action(
+            format!("scheduler installed ({})", interval.as_str()),
+            move |client| client.schedule_install(interval, "default"),
+            cx,
+        );
     }
 
     /// Removes the managed native OS background scheduler.
     pub(crate) fn remove_scheduler(&mut self, cx: &mut Context<'_, Self>) {
+        self.run_schedule_action(
+            "scheduler removed".to_string(),
+            |client| client.schedule_remove("default"),
+            cx,
+        );
+    }
+
+    fn run_schedule_action(
+        &mut self,
+        success_msg: String,
+        op: impl FnOnce(
+            &BakClient<SharedRunner>,
+        )
+            -> Result<bak_client::WireResponse<bak_client::ScheduleData>, ClientError>
+        + Send
+        + 'static,
+        cx: &mut Context<'_, Self>,
+    ) {
         let client = match self.client() {
             Ok(c) => c,
             Err(err) => {
@@ -885,17 +861,14 @@ impl BakShell {
                 return;
             }
         };
-        let task = cx
-            .background_executor()
-            .spawn(async move { client.schedule_remove("default") });
+        let task = cx.background_executor().spawn(async move { op(&client) });
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |shell, cx| {
                 match result {
                     Ok(resp) => {
                         shell.model.settings.schedule = LoadState::Loaded(resp.data);
-                        shell.model.settings.status_feedback =
-                            Some("scheduler removed".to_string());
+                        shell.model.settings.status_feedback = Some(success_msg);
                         shell.refresh_status(cx);
                     }
                     Err(err) => {
@@ -910,39 +883,47 @@ impl BakShell {
 
     /// Launches a native folder picker off the UI thread for `bak export --to=<dir>`.
     pub(crate) fn pick_export_folder(window: &mut Window, cx: &mut Context<'_, Self>) {
-        let window_handle = window.window_handle();
-        let task = cx.background_executor().spawn(pick_export_directory());
-        cx.spawn(async move |this, cx| {
-            let picked = task.await;
-            let _ = this.update(cx, |shell, cx| {
-                if let Some(dir) = picked {
-                    let msg = format!(
-                        "Selected export directory: {} (run bak export --to with recipient or --passphrase-stdin)",
-                        dir.display()
-                    );
-                    shell.model.settings.status_feedback = Some(msg.clone());
-                    let _ = window_handle.update(cx, |_, window, cx| {
-                        window.push_notification(Notification::info(msg), cx);
-                    });
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
+        Self::pick_and_notify(
+            window,
+            pick_export_directory(),
+            |dir| {
+                format!(
+                    "Selected export directory: {} (run bak export --to with recipient or --passphrase-stdin)",
+                    dir.display()
+                )
+            },
+            cx,
+        );
     }
 
     /// Launches a native file picker off the UI thread for `bak import <bundle.bakbundle.age>`.
     pub(crate) fn pick_import_bundle_file(window: &mut Window, cx: &mut Context<'_, Self>) {
+        Self::pick_and_notify(
+            window,
+            pick_import_bundle(),
+            |file| {
+                format!(
+                    "Selected bundle: {} (supply identity file or --passphrase-stdin to preview)",
+                    file.display()
+                )
+            },
+            cx,
+        );
+    }
+
+    fn pick_and_notify(
+        window: &mut Window,
+        picker: impl std::future::Future<Output = Option<std::path::PathBuf>> + Send + 'static,
+        format_msg: impl FnOnce(std::path::PathBuf) -> String + 'static,
+        cx: &mut Context<'_, Self>,
+    ) {
         let window_handle = window.window_handle();
-        let task = cx.background_executor().spawn(pick_import_bundle());
+        let task = cx.background_executor().spawn(picker);
         cx.spawn(async move |this, cx| {
-            let picked = task.await;
+            let selected = task.await;
             let _ = this.update(cx, |shell, cx| {
-                if let Some(file) = picked {
-                    let msg = format!(
-                        "Selected bundle: {} (supply identity file or --passphrase-stdin to preview)",
-                        file.display()
-                    );
+                if let Some(path) = selected {
+                    let msg = format_msg(path);
                     shell.model.settings.status_feedback = Some(msg.clone());
                     let _ = window_handle.update(cx, |_, window, cx| {
                         window.push_notification(Notification::info(msg), cx);
@@ -1063,5 +1044,252 @@ impl Render for BakShell {
                     .left(self.model.status_bar_message.clone())
                     .right("wire/v1 • shell: false • driver: off"),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bak_client::FakeRunner;
+    use gpui_kit::test::TestWindowExt as _;
+    use gpui_kit::{Bounds, TestAppContext, WindowBounds, WindowOptions, px, size};
+
+    fn fixture(name: &str) -> String {
+        let path = format!("{}/../../tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
+        std::fs::read_to_string(&path).expect("fixture must exist")
+    }
+
+    async fn open_test_shell(
+        cx: &mut TestAppContext,
+        runner: FakeRunner,
+    ) -> (gpui_kit::AnyWindowHandle, Entity<BakShell>) {
+        cx.update(gpui_kit::init);
+        cx.update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        gpui_kit::Point::default(),
+                        size(px(1100.0), px(720.0)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| {
+                    cx.new(|cx| {
+                        BakShell::with_runner(
+                            SharedRunner(Arc::new(runner)),
+                            TrayService::disabled(),
+                            HotkeyService::disabled(),
+                            window,
+                            cx,
+                        )
+                    })
+                },
+            )
+        })
+        .await
+        .expect("open test window")
+    }
+
+    fn cfg_show_fixture() -> String {
+        r#"{
+            "schema_version": 1, "ok": true, "command": "config",
+            "data": {
+                "action": "show", "include_credentials": false,
+                "include_credentials_enabled_at": null,
+                "debounce_seconds": 30, "volatile_debounce_seconds": 900,
+                "symlink_policy": "platform-default", "key": null, "value": null
+            },
+            "warnings": [], "error": null
+        }"#
+        .to_string()
+    }
+
+    fn sched_status_fixture() -> String {
+        r#"{
+            "schema_version": 1, "ok": true, "command": "schedule",
+            "data": {
+                "action": "status", "profile": "default", "backend": "systemd-user",
+                "installed": true, "enabled": true, "interval_seconds": 900
+            },
+            "warnings": [], "error": null
+        }"#
+        .to_string()
+    }
+
+    #[gpui_kit::test]
+    async fn overview_loads_status_and_tracks_posture(cx: &mut TestAppContext) {
+        let runner = FakeRunner::new();
+        runner.push_ok_stdout(fixture("status.json"));
+        let (handle, shell) = open_test_shell(cx, runner.clone()).await;
+
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(window.try_find("overview-snap").is_some());
+            assert!(window.try_find("overview-open-timeline").is_some());
+            assert!(window.try_find("overview-open-doctor").is_some());
+        })
+        .unwrap();
+
+        cx.update(|cx| {
+            let status = shell.read(cx).model.status.value().expect("status loaded");
+            assert_eq!(status.drifted_count, 3);
+            assert_eq!(TrayPosture::from_status(status), TrayPosture::Drifted);
+        });
+        assert_eq!(runner.recorded().len(), 1);
+    }
+
+    #[gpui_kit::test]
+    async fn timeline_loads_list_and_redacted_diff(cx: &mut TestAppContext) {
+        let runner = FakeRunner::new();
+        runner.push_ok_stdout(fixture("status.json"));
+        runner.push_ok_stdout(fixture("list.json"));
+        runner.push_ok_stdout(fixture("diff.json"));
+        let (handle, shell) = open_test_shell(cx, runner.clone()).await;
+
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.click("overview-open-timeline", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(window.try_find("timeline-load-more").is_some());
+        })
+        .unwrap();
+
+        cx.update(|cx| {
+            let model = &shell.read(cx).model;
+            assert_eq!(model.timeline.snapshots.len(), 2);
+            assert!(model.timeline.next_cursor.is_some());
+            let diff = model.timeline.diff.value().expect("diff loaded");
+            assert!(diff.files.iter().any(|f| f.redacted));
+        });
+        assert_eq!(runner.recorded().len(), 3);
+    }
+
+    #[gpui_kit::test]
+    async fn restore_preview_clears_token_on_drift_conflict(cx: &mut TestAppContext) {
+        let runner = FakeRunner::new();
+        runner.push_ok_stdout(fixture("status.json"));
+        runner.push_ok_stdout(fixture("restore-preview.json"));
+        runner.push_err_stdout(3, fixture("envelope.json"));
+        let (handle, shell) = open_test_shell(cx, runner).await;
+
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            shell.update(cx, |this, cx| {
+                this.start_restore_preview(
+                    "snap_20261225T030000Z_11223344".to_string(),
+                    window,
+                    cx,
+                );
+            });
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update(|cx| {
+            let preview = shell
+                .read(cx)
+                .model
+                .restore
+                .active_preview
+                .as_ref()
+                .expect("preview active");
+            assert!(preview.has_active_token());
+        });
+
+        cx.update_window(handle, |_, window, cx| {
+            shell.update(cx, |this, cx| {
+                this.apply_active_restore(window, cx);
+            });
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update(|cx| {
+            let preview = shell
+                .read(cx)
+                .model
+                .restore
+                .active_preview
+                .as_ref()
+                .expect("preview retained for retry");
+            assert!(!preview.has_active_token());
+            assert!(preview.needs_rerun_preview);
+        });
+    }
+
+    #[gpui_kit::test]
+    async fn doctor_renders_checks_legacy_v1_and_omarchy_skips(cx: &mut TestAppContext) {
+        let runner = FakeRunner::new();
+        runner.push_ok_stdout(fixture("status.json"));
+        runner.push_ok_stdout(fixture("doctor.json"));
+        let (handle, shell) = open_test_shell(cx, runner).await;
+
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.click("overview-open-doctor", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(window.try_find("doctor-refresh").is_some());
+            assert!(window.try_find("doctor-copy-store-permissions").is_some());
+        })
+        .unwrap();
+
+        cx.update(|cx| {
+            let doc = shell.read(cx).model.doctor.value().expect("doctor loaded");
+            assert!(doc.healthy);
+            assert!(doc.v1_detected_read_only);
+            assert_eq!(doc.omarchy_exclusions.skipped_symlink_count, 9);
+            assert_eq!(doc.broken_symlinks.len(), 1);
+        });
+    }
+
+    #[gpui_kit::test]
+    async fn settings_loads_config_and_rejects_invalid_debounce_input(cx: &mut TestAppContext) {
+        let runner = FakeRunner::new();
+        runner.push_ok_stdout(fixture("status.json"));
+        runner.push_ok_stdout(cfg_show_fixture());
+        runner.push_ok_stdout(sched_status_fixture());
+        let (handle, shell) = open_test_shell(cx, runner.clone()).await;
+
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            shell.update(cx, |this, cx| this.select_section(NavSection::Settings, cx));
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(window.try_find("settings-save-debounce").is_some());
+            shell.update(cx, |this, cx| {
+                this.debounce_input.update(cx, |input, cx| {
+                    input.set_value("not-a-number", window, cx);
+                });
+                this.save_debounce_settings(cx);
+            });
+        })
+        .unwrap();
+
+        cx.update(|cx| {
+            let model = &shell.read(cx).model;
+            assert!(model.settings.config.value().is_some());
+            assert!(model.settings.schedule.value().is_some());
+            assert!(
+                model
+                    .settings
+                    .error_feedback
+                    .as_deref()
+                    .is_some_and(|m| m.contains("debounce_seconds"))
+            );
+            assert!(!model.settings.save_tracker.is_saving());
+        });
+        assert_eq!(runner.recorded().len(), 3);
     }
 }

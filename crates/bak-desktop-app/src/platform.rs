@@ -86,6 +86,20 @@ impl TrayService {
         }
     }
 
+    /// Creates an inert tray adapter for headless UI tests (zero D-Bus/OS side effects).
+    #[cfg(test)]
+    pub(crate) fn disabled() -> Self {
+        Self {
+            tray: None,
+            show_id: MenuId::new("test-show"),
+            snap_id: MenuId::new("test-snap"),
+            doctor_id: MenuId::new("test-doctor"),
+            quit_id: MenuId::new("test-quit"),
+            last_posture: TrayPosture::default(),
+            status_message: "system tray disabled (test)".to_string(),
+        }
+    }
+
     /// Returns a sanitized human-readable status message for Settings.
     #[must_use]
     pub(crate) fn status_message(&self) -> &str {

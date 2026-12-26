@@ -74,24 +74,12 @@ pub fn validate_confirm_token(token: &str) -> Result<(), ClientError> {
 ///
 /// Returns [`ClientError::InvalidArgument`] if `slug` is empty, too long, or contains invalid characters.
 pub fn validate_profile_slug(slug: &str) -> Result<(), ClientError> {
-    let bytes = slug.as_bytes();
-    if bytes.is_empty() || bytes.len() > 32 {
-        return Err(ClientError::InvalidArgument {
-            field: "profile",
-            reason: "must be 1..=32 lowercase slug characters",
-        });
-    }
-    if !is_lower_alnum(bytes[0])
-        || !bytes
-            .iter()
-            .all(|&b| is_lower_alnum(b) || b == b'-' || b == b'_')
-    {
-        return Err(ClientError::InvalidArgument {
-            field: "profile",
-            reason: "must start with [a-z0-9] and contain only [a-z0-9_-]",
-        });
-    }
-    Ok(())
+    validate_lower_slug(
+        slug,
+        "profile",
+        32,
+        "must be 1..=32 lowercase slug characters",
+    )
 }
 
 /// Validates an agent slug filter (`^[a-z0-9][a-z0-9_-]{0,63}$`).
@@ -100,11 +88,25 @@ pub fn validate_profile_slug(slug: &str) -> Result<(), ClientError> {
 ///
 /// Returns [`ClientError::InvalidArgument`] if `agent` is malformed.
 pub fn validate_agent_slug(agent: &str) -> Result<(), ClientError> {
-    let bytes = agent.as_bytes();
-    if bytes.is_empty() || bytes.len() > 64 {
+    validate_lower_slug(
+        agent,
+        "agent",
+        64,
+        "must be 1..=64 lowercase slug characters",
+    )
+}
+
+fn validate_lower_slug(
+    value: &str,
+    field: &'static str,
+    max_len: usize,
+    length_reason: &'static str,
+) -> Result<(), ClientError> {
+    let bytes = value.as_bytes();
+    if bytes.is_empty() || bytes.len() > max_len {
         return Err(ClientError::InvalidArgument {
-            field: "agent",
-            reason: "must be 1..=64 lowercase slug characters",
+            field,
+            reason: length_reason,
         });
     }
     if !is_lower_alnum(bytes[0])
@@ -113,7 +115,7 @@ pub fn validate_agent_slug(agent: &str) -> Result<(), ClientError> {
             .all(|&b| is_lower_alnum(b) || b == b'-' || b == b'_')
     {
         return Err(ClientError::InvalidArgument {
-            field: "agent",
+            field,
             reason: "must start with [a-z0-9] and contain only [a-z0-9_-]",
         });
     }

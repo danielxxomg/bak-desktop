@@ -14,6 +14,21 @@ All storage, diffing, `age` post-quantum encryption, secret scanning, and schedu
   - `raycast/` (TypeScript command stubs)
   - `vicinae/` (TypeScript adapter stubs)
 
+### Waybar Setup
+
+```sh
+mkdir -p ~/.config/waybar/scripts
+install -m 755 companions/waybar/bak-waybar.sh ~/.config/waybar/scripts/bak-waybar.sh
+# Merge companions/waybar/config.jsonc into your Waybar config
+# Import companions/waybar/style.css into your Waybar stylesheet
+```
+
+Verify read-only against your installed `bak` binary (`BAK_BIN` overrides `PATH`):
+
+```sh
+BAK_BIN="$HOME/.local/bin/bak" ~/.config/waybar/scripts/bak-waybar.sh
+```
+
 ## Build Dependencies
 
 ### Rust

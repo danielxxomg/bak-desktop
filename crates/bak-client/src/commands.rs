@@ -532,16 +532,8 @@ pub fn build_export(request: &ExportRequest) -> Result<CommandSpec, ClientError>
             None
         }
         ExportAuth::PassphraseStdin(passphrase) => {
-            if passphrase.is_empty() {
-                return Err(ClientError::InvalidArgument {
-                    field: "passphrase",
-                    reason: "must not be empty",
-                });
-            }
             args.push("--passphrase-stdin".to_string());
-            let mut bytes = passphrase.as_bytes().to_vec();
-            bytes.push(b'\n');
-            Some(Zeroizing::new(bytes))
+            Some(passphrase_stdin_bytes(passphrase)?)
         }
     };
     if request.include_credentials {
@@ -579,16 +571,8 @@ pub fn build_import(
             None
         }
         ImportAuth::PassphraseStdin(passphrase) => {
-            if passphrase.is_empty() {
-                return Err(ClientError::InvalidArgument {
-                    field: "passphrase",
-                    reason: "must not be empty",
-                });
-            }
             args.push("--passphrase-stdin".to_string());
-            let mut bytes = passphrase.as_bytes().to_vec();
-            bytes.push(b'\n');
-            Some(Zeroizing::new(bytes))
+            Some(passphrase_stdin_bytes(passphrase)?)
         }
     };
     for agent in &request.agents {
@@ -612,4 +596,18 @@ pub fn build_import(
         timeout: BUNDLE_TIMEOUT,
         expected_command: WireCommand::Import,
     })
+}
+
+fn passphrase_stdin_bytes(
+    passphrase: &Zeroizing<String>,
+) -> Result<Zeroizing<Vec<u8>>, ClientError> {
+    if passphrase.is_empty() {
+        return Err(ClientError::InvalidArgument {
+            field: "passphrase",
+            reason: "must not be empty",
+        });
+    }
+    let mut bytes = passphrase.as_bytes().to_vec();
+    bytes.push(b'\n');
+    Ok(Zeroizing::new(bytes))
 }
