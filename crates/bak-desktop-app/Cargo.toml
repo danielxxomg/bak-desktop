@@ -1,0 +1,33 @@
+[package]
+name = "bak-desktop-app"
+description = "Cross-OS GPUI Kit desktop companion and tray app for bak"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+default = []
+# Dev-only stdin UI automation driver for scripted visual checks. Forbidden in release builds.
+driver = ["gpui-kit/driver"]
+
+[dependencies]
+bak-client.workspace = true
+gpui-kit.workspace = true
+global-hotkey.workspace = true
+notify-rust.workspace = true
+rfd.workspace = true
+zeroize.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+tray-icon = { version = "0.29.0", default-features = false, features = ["ksni"] }
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+tray-icon.workspace = true
+
+[dev-dependencies]
+gpui-kit = { workspace = true, features = ["test-support"] }
+
+[lints]
+workspace = true
