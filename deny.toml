@@ -1,0 +1,35 @@
+[graph]
+all-features = false
+
+[advisories]
+yanked = "deny"
+
+[licenses]
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+    "MPL-2.0",
+    "CC0-1.0",
+    "BSL-1.0",
+    "OpenSSL",
+]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+deny = [
+    { crate = "blake3", reason = "Avoid unnecessary C build dependencies in thin CLI client." },
+    { crate = "zstd-sys", reason = "Avoid C build dependencies; CAS lives in bak-cli." },
+    { crate = "fs4", reason = "Use std::fs::File::{lock, try_lock} if locking is ever needed." },
+    { crate = "fs2", reason = "Use std::fs::File::{lock, try_lock} if locking is ever needed." },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

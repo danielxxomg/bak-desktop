@@ -1,0 +1,13 @@
+/target
+*.swp
+*.swo
+.DS_Store
+node_modules/
+dist/
+companions/raycast/node_modules/
+companions/raycast/dist/
+companions/vicinae/node_modules/
+companions/vicinae/dist/
+*.log
+*.png
+!docs/**/*.png
