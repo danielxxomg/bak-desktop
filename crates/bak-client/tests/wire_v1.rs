@@ -1,12 +1,9 @@
 //! Integration tests for `bak-client` against frozen `bak-cli` `wire/v1` fixtures.
 
-use std::time::Duration;
-
 use bak_client::commands::{
     build_config_set, build_diff, build_export, build_import, build_init, build_list,
     build_restore_apply, build_restore_preview, build_schedule_install, build_snap,
 };
-use bak_client::runner::{CommandRequest, CommandRunner, ProcessRunner};
 use bak_client::state::{ConfigSaveTracker, RequestGuard, RestoreTokenContext};
 use bak_client::wire::{
     parse_diff_envelope, parse_doctor_envelope, parse_envelope, parse_envelope_raw,
@@ -381,6 +378,10 @@ fn fake_runner_drives_bak_client_and_state_guards() {
 #[cfg(unix)]
 #[test]
 fn process_runner_enforces_timeout_and_stdout_bounds() {
+    use std::time::Duration;
+
+    use bak_client::runner::{CommandRequest, CommandRunner, ProcessRunner};
+
     let runner = ProcessRunner;
 
     let timeout_err = runner

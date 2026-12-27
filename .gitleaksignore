@@ -1,0 +1,4 @@
+# Exact gitleaks fingerprints for synthetic wire/v1 golden test token (`ctok_e5f6a7b8c9d01234`)
+cdb0d6a2d7d16fbf116504036dadff0d00c5245f:tests/fixtures/restore-preview.json:generic-api-key:8
+cdb0d6a2d7d16fbf116504036dadff0d00c5245f:crates/bak-client/tests/wire_v1.rs:generic-api-key:186
+cdb0d6a2d7d16fbf116504036dadff0d00c5245f:crates/bak-client/tests/wire_v1.rs:generic-api-key:303
